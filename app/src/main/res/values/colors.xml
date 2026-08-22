@@ -1,0 +1,10 @@
+<resources>
+    <color name="bg">#05070A</color>
+    <color name="panel">#10161D</color>
+    <color name="panel2">#151C25</color>
+    <color name="text">#F2F5F7</color>
+    <color name="muted">#9AA5AF</color>
+    <color name="red">#FF4D5A</color>
+    <color name="green">#3DE38A</color>
+    <color name="orange">#FFB84D</color>
+</resources>

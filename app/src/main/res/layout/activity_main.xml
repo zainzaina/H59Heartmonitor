@@ -1,0 +1,154 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#05080C"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="20dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical">
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="H59 HEART GUARD"
+                    android:textColor="#FFFFFF"
+                    android:textStyle="bold"
+                    android:textSize="24sp" />
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Developed by Zain Abuzaid"
+                    android:textColor="#7E8A99"
+                    android:textSize="12sp"
+                    android:layout_marginTop="3dp" />
+            </LinearLayout>
+            <TextView
+                android:id="@+id/status"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="● DISCONNECTED"
+                android:textColor="#7E8A99"
+                android:textStyle="bold"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/deviceInfo"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="H59_F603  •  Direct BLE"
+            android:textColor="#7E8A99"
+            android:textSize="13sp"
+            android:layout_marginTop="14dp" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:gravity="center"
+            android:background="#0D131A"
+            android:padding="24dp"
+            android:layout_marginTop="18dp">
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="HEART RATE"
+                android:textColor="#7E8A99"
+                android:textStyle="bold"
+                android:textSize="13sp" />
+            <TextView
+                android:id="@+id/hr"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="--"
+                android:textColor="#FFFFFF"
+                android:textSize="76sp"
+                android:textStyle="bold"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:layout_marginTop="8dp" />
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="BPM"
+                android:textColor="#7E8A99"
+                android:textSize="16sp" />
+            <TextView
+                android:id="@+id/alertState"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="NORMAL"
+                android:textColor="#42D392"
+                android:textStyle="bold"
+                android:textSize="16sp"
+                android:layout_marginTop="12dp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:layout_marginTop="14dp">
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical"
+                android:background="#0D131A"
+                android:padding="14dp"
+                android:layout_marginEnd="6dp">
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="LOW LIMIT" android:textColor="#7E8A99" android:textSize="11sp" />
+                <EditText android:id="@+id/lowLimit" android:layout_width="match_parent" android:layout_height="wrap_content" android:inputType="number" android:text="50" android:textColor="#FFFFFF" android:textSize="20sp" />
+            </LinearLayout>
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical"
+                android:background="#0D131A"
+                android:padding="14dp"
+                android:layout_marginStart="6dp">
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="HIGH LIMIT" android:textColor="#7E8A99" android:textSize="11sp" />
+                <EditText android:id="@+id/highLimit" android:layout_width="match_parent" android:layout_height="wrap_content" android:inputType="number" android:text="110" android:textColor="#FFFFFF" android:textSize="20sp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:background="#0D131A"
+            android:padding="14dp"
+            android:layout_marginTop="14dp">
+            <CheckBox android:id="@+id/sound" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Sound alert" android:textColor="#FFFFFF" android:checked="true" />
+            <CheckBox android:id="@+id/vibration" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Phone vibration" android:textColor="#FFFFFF" android:checked="true" />
+        </LinearLayout>
+
+        <Button android:id="@+id/connect" android:layout_width="match_parent" android:layout_height="52dp" android:text="CONNECT & MONITOR" android:textStyle="bold" android:layout_marginTop="18dp" />
+        <Button android:id="@+id/stop" android:layout_width="match_parent" android:layout_height="52dp" android:text="STOP MONITORING" android:layout_marginTop="10dp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Background monitoring stays active while the service is running. Alerts are threshold-based and use the heart-rate data received from H59_F603.\n\nDeveloped by Zain Abuzaid\n\nThis app is for general wellness and is not a medical device."
+            android:textColor="#7E8A99"
+            android:textSize="12sp"
+            android:lineSpacingExtra="3dp"
+            android:layout_marginTop="24dp"
+            android:layout_marginBottom="20dp" />
+    </LinearLayout>
+</ScrollView>

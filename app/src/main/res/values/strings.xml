@@ -1,0 +1,11 @@
+<resources>
+    <string name="app_name">H59 Heart Guard</string>
+    <string name="channel_name">Heart alerts</string>
+    <string name="channel_desc">High and low heart-rate alerts from H59</string>
+    <string name="developer_credit">Developed by Zain Abuzaid</string>
+    <string name="about_text">H59 Heart Guard
+Developed by Zain Abuzaid
+Direct Bluetooth monitoring for H59_F603.
+
+The app provides threshold-based wellness alerts from heart-rate data. It is not a medical device and does not diagnose conditions.</string>
+</resources>
