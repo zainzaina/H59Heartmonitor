@@ -138,7 +138,7 @@
             <CheckBox android:id="@+id/vibration" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Phone vibration" android:textColor="#FFFFFF" android:checked="true" />
         </LinearLayout>
 
-        <Button android:id="@+id/connect" android:layout_width="match_parent" android:layout_height="52dp" android:text="CONNECT & MONITOR" android:textStyle="bold" android:layout_marginTop="18dp" />
+        <Button android:id="@+id/connect" android:layout_width="match_parent" android:layout_height="52dp" android:text="CONNECT &amp; MONITOR" android:textStyle="bold" android:layout_marginTop="18dp" />
         <Button android:id="@+id/stop" android:layout_width="match_parent" android:layout_height="52dp" android:text="STOP MONITORING" android:layout_marginTop="10dp" />
 
         <TextView
