@@ -3,6 +3,7 @@ import asyncio
 import csv
 import sqlite3
 import time
+import logging
 from datetime import datetime
 from pathlib import Path
 
@@ -26,7 +27,16 @@ PLX_CONTINUOUS = "00002a5f-0000-1000-8000-00805f9b34fb"
 PLX_SPOT_CHECK = "00002a5e-0000-1000-8000-00805f9b34fb"
 BP_MEASUREMENT = "00002a35-0000-1000-8000-00805f9b34fb"
 KNOWN_NAMES = ("H59", "LIGE", "F603")
-DB_PATH = Path.home() / "H59Monitor" / "readings.db"
+APP_DIR = Path.home() / "H59Monitor"
+DB_PATH = APP_DIR / "readings.db"
+APP_DIR.mkdir(parents=True, exist_ok=True)
+logging.basicConfig(
+    filename=str(APP_DIR / "ble-diagnostic.log"),
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s %(message)s",
+    encoding="utf-8",
+)
+LOG = logging.getLogger("H59Monitor")
 
 
 def command16(opcode: int, argument: int) -> bytes:
@@ -136,6 +146,8 @@ class BleWorker(QThread):
                 action, payload = item
                 if action == "scan":
                     await self._scan()
+                elif action == "identify":
+                    await self._identify()
                 elif action == "connect":
                     await self._connect(payload)
                 elif action == "disconnect":
@@ -145,6 +157,8 @@ class BleWorker(QThread):
                 elif action == "quit":
                     self._stop = True
             except Exception as exc:
+                LOG.exception("BLE worker action %s failed", action)
+                self.status.emit("فشل الاتصال: " + str(exc)[:90])
                 self.error.emit(str(exc))
             finally:
                 self._queue.task_done()
@@ -156,50 +170,163 @@ class BleWorker(QThread):
 
     async def _scan(self):
         self.status.emit("جار البحث عن أجهزة Bluetooth LE...")
-        found = await BleakScanner.discover(timeout=7.0, return_adv=True)
+        LOG.info("Starting BLE scan")
+        found = await BleakScanner.discover(timeout=10.0, return_adv=True)
         rows = []
         for key, value in found.items():
             device, adv = value
             name = device.name or adv.local_name or "جهاز غير مسمى"
-            rows.append((name, device.address, adv.rssi))
+            rssi = getattr(adv, "rssi", -127)
+            service_uuids = [str(x).lower() for x in (adv.service_uuids or [])]
+            manufacturer_ids = list((adv.manufacturer_data or {}).keys())
+            LOG.info(
+                "SCAN name=%r address=%s rssi=%s services=%s manufacturer_ids=%s",
+                name, device.address, rssi, service_uuids, manufacturer_ids
+            )
+            rows.append((name, device.address, rssi))
         rows.sort(key=lambda x: (0 if any(k in x[0].upper() for k in KNOWN_NAMES) else 1, -x[2]))
         self.devices_found.emit(rows)
-        self.status.emit(f"اكتمل البحث: {len(rows)} جهاز")
+        self.status.emit(f"اكتمل البحث: {len(rows)} جهاز • الأقرب أولا")
+        LOG.info("BLE scan finished: %d devices", len(rows))
+
+    async def _identify(self):
+        await self._disconnect()
+        self.status.emit("جار البحث عن H59 وفحص أجهزة BLE...")
+        LOG.info("Starting automatic H59 identification")
+        found = await BleakScanner.discover(timeout=10.0, return_adv=True)
+        candidates = []
+        rows = []
+        for _, (device, adv) in found.items():
+            name = device.name or adv.local_name or "جهاز غير مسمى"
+            rssi = getattr(adv, "rssi", -127)
+            rows.append((name, device.address, rssi))
+            candidates.append((rssi, name, device.address))
+        rows.sort(key=lambda x: -x[2])
+        self.devices_found.emit(rows)
+        candidates.sort(reverse=True)
+
+        for rssi, name, address in candidates[:10]:
+            self.status.emit(f"فحص {name} • {rssi} dBm")
+            LOG.info("Probing BLE candidate name=%r address=%s rssi=%s", name, address, rssi)
+            probe = BleakClient(address, timeout=8.0)
+            try:
+                await asyncio.wait_for(probe.connect(), timeout=10.0)
+                if not probe.is_connected:
+                    continue
+                chars = {
+                    c.uuid.lower()
+                    for service in probe.services
+                    for c in service.characteristics
+                }
+                LOG.info("Probe GATT %s: %s", address, sorted(chars))
+                if UART_WRITE in chars and UART_NOTIFY in chars:
+                    self.client = probe
+                    await asyncio.wait_for(
+                        self.client.start_notify(UART_NOTIFY, self._notification), timeout=8.0
+                    )
+                    for characteristic in (HR_MEASUREMENT, PLX_CONTINUOUS, PLX_SPOT_CHECK, BP_MEASUREMENT):
+                        if characteristic in chars:
+                            await asyncio.wait_for(
+                                self.client.start_notify(characteristic, self._standard_notification),
+                                timeout=8.0
+                            )
+                    for command in (
+                        bytes.fromhex("1E01000000000000000000000000001F"),
+                        bytes.fromhex("1E020000000000000000000000000020"),
+                    ):
+                        await asyncio.wait_for(
+                            self.client.write_gatt_char(UART_WRITE, command, response=False),
+                            timeout=5.0
+                        )
+                        await asyncio.sleep(0.35)
+                    self.status.emit(f"تم تحديد H59 والاتصال به • {address}")
+                    LOG.info("H59 identified and initialized at %s", address)
+                    return
+            except Exception as exc:
+                LOG.warning("Candidate %s (%s) rejected: %s", address, name, exc)
+            try:
+                if probe.is_connected:
+                    await probe.disconnect()
+            except Exception:
+                pass
+
+        self.status.emit("لم يتم تحديد H59 • قرّب الساعة وافصل QWatch Pro ثم أعد الفحص")
+        LOG.warning("No H59-compatible UART device found in scan")
 
     async def _connect(self, address):
         await self._disconnect()
         self.status.emit("جار الاتصال بالساعة...")
-        self.client = BleakClient(address, timeout=20)
-        await self.client.connect()
-        if not self.client.is_connected:
-            raise RuntimeError("لم يكتمل اتصال Bluetooth")
-        services = self.client.services
-        available = {c.uuid.lower() for s in services for c in s.characteristics}
-        if UART_WRITE not in available or UART_NOTIFY not in available:
-            await self._disconnect()
-            raise RuntimeError("لم تظهر خصائص بروتوكول H59 المعروفة. افصل الساعة عن تطبيقها الآخر وأعد البحث.")
-        await self.client.start_notify(UART_NOTIFY, self._notification)
-        # Subscribe to standard Bluetooth health profiles when the firmware exposes them.
-        for characteristic in (HR_MEASUREMENT, PLX_CONTINUOUS, PLX_SPOT_CHECK, BP_MEASUREMENT):
-            if characteristic in available:
-                await self.client.start_notify(characteristic, self._standard_notification)
-        self.status.emit("متصل بالساعة • تفعيل قياس النبض")
-        # Captured Gadgetbridge commands for the H59/Yawell realtime HRM.
-        await self.client.write_gatt_char(UART_WRITE, bytes.fromhex("1E01000000000000000000000000001F"), response=False)
-        await asyncio.sleep(0.45)
-        await self.client.write_gatt_char(UART_WRITE, bytes.fromhex("1E020000000000000000000000000020"), response=False)
-        # Also issue the 16-byte on-demand HR request used by the existing H59 client.
-        await asyncio.sleep(0.25)
-        await self.client.write_gatt_char(UART_WRITE, command16(0x69, 0x01), response=False)
-        standard = [x for x in (PLX_CONTINUOUS, PLX_SPOT_CHECK, BP_MEASUREMENT) if x in available]
-        if not standard:
-            self.status.emit("متصل • الساعة لا تعرض حاليا ملفات BLE القياسية للأكسجين والضغط")
-        else:
-            self.status.emit("متصل • تم تفعيل ملفات BLE الصحية المتاحة")
+        LOG.info("Connecting to selected BLE address %s", address)
+        self.client = BleakClient(address, timeout=12.0)
+        try:
+            await asyncio.wait_for(self.client.connect(), timeout=14.0)
+            if not self.client.is_connected:
+                raise RuntimeError("انتهت محاولة الاتصال دون إنشاء اتصال BLE.")
+            self.status.emit("تم الاتصال • جار فحص خدمات الساعة...")
+            LOG.info("BLE connected to %s; discovering GATT services", address)
+
+            # Bleak populates services during connect on Windows. Read them only
+            # after the connection has completed.
+            services = self.client.services
+            available = {
+                c.uuid.lower()
+                for service in services
+                for c in service.characteristics
+            }
+            LOG.info("GATT characteristics: %s", sorted(available))
+            if UART_WRITE not in available or UART_NOTIFY not in available:
+                found = ", ".join(sorted(available)) or "لا توجد خصائص"
+                raise RuntimeError(
+                    "اتصل الكمبيوتر بالجهاز، لكنه لا يطابق بروتوكول H59. "
+                    "خصائص GATT المكتشفة: " + found
+                )
+
+            await asyncio.wait_for(
+                self.client.start_notify(UART_NOTIFY, self._notification), timeout=8.0
+            )
+            for characteristic in (HR_MEASUREMENT, PLX_CONTINUOUS, PLX_SPOT_CHECK, BP_MEASUREMENT):
+                if characteristic in available:
+                    await asyncio.wait_for(
+                        self.client.start_notify(characteristic, self._standard_notification),
+                        timeout=8.0
+                    )
+                    LOG.info("Subscribed to standard health characteristic %s", characteristic)
+
+            self.status.emit("متصل بالساعة • تفعيل قياس النبض")
+            LOG.info("H59 UART notifications enabled")
+
+            # Commands confirmed in the user's Gadgetbridge capture for H59.
+            for command in (
+                bytes.fromhex("1E01000000000000000000000000001F"),
+                bytes.fromhex("1E020000000000000000000000000020"),
+            ):
+                await asyncio.wait_for(
+                    self.client.write_gatt_char(UART_WRITE, command, response=False),
+                    timeout=5.0
+                )
+                await asyncio.sleep(0.35)
+
+            # Do not issue guessed measurement commands. The UART capture
+            # confirms the HR-history request format, but not live BP/respiration.
+            LOG.info("H59 connection initialized; waiting for incoming UART notifications")
+            standard = [x for x in (HR_MEASUREMENT, PLX_CONTINUOUS, PLX_SPOT_CHECK, BP_MEASUREMENT) if x in available]
+            if not standard:
+                self.status.emit("متصل • بروتوكول H59 نشط • بانتظار بيانات الساعة")
+            else:
+                self.status.emit("متصل • ملفات BLE الصحية القياسية المكتشفة")
+        except Exception:
+            LOG.exception("BLE connection/initialization failed for %s", address)
+            try:
+                if self.client and self.client.is_connected:
+                    await self.client.disconnect()
+            finally:
+                self.client = None
+            raise
 
     def _notification(self, sender, data: bytearray):
         packet = bytes(data)
         self.raw_packet.emit(packet.hex(" ").upper())
+        LOG.info("UART RX %s", packet.hex().upper())
         bpm = parse_hr_packet(packet)
         if bpm is not None:
             self.heart_rate.emit(bpm, datetime.now().strftime("%H:%M:%S"))
@@ -413,6 +540,9 @@ class MonitorWindow(QMainWindow):
         scan = QPushButton("بحث عن الساعة")
         scan.clicked.connect(lambda: self.worker.submit("scan"))
         rr.addWidget(scan)
+        identify = QPushButton("تحديد H59 تلقائيا")
+        identify.clicked.connect(lambda: self.worker.submit("identify"))
+        rr.addWidget(identify)
         connect = QPushButton("اتصال ومراقبة")
         connect.setObjectName("primary")
         connect.clicked.connect(self.connect_device)
@@ -570,7 +700,11 @@ class MonitorWindow(QMainWindow):
 
     def on_error(self, message):
         self.set_status("خطأ في الاتصال")
-        QMessageBox.warning(self, "Bluetooth", message)
+        LOG.error("UI BLE error: %s", message)
+        QMessageBox.warning(
+            self, "Bluetooth",
+            message + "\\n\\nملف التشخيص: " + str(APP_DIR / "ble-diagnostic.log")
+        )
 
     def export_csv(self):
         path, _ = QFileDialog.getSaveFileName(self, "تصدير سجل القراءات", "H59_readings.csv", "CSV (*.csv)")
