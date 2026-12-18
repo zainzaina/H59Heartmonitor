@@ -183,7 +183,7 @@ class BleWorker(QThread):
                 "SCAN name=%r address=%s rssi=%s services=%s manufacturer_ids=%s",
                 name, device.address, rssi, service_uuids, manufacturer_ids
             )
-            rows.append((name, device.address, rssi))
+            rows.append((name, device.address, rssi, device))
         rows.sort(key=lambda x: (0 if any(k in x[0].upper() for k in KNOWN_NAMES) else 1, -x[2]))
         self.devices_found.emit(rows)
         self.status.emit(f"اكتمل البحث: {len(rows)} جهاز • الأقرب أولا")
@@ -199,16 +199,17 @@ class BleWorker(QThread):
         for _, (device, adv) in found.items():
             name = device.name or adv.local_name or "جهاز غير مسمى"
             rssi = getattr(adv, "rssi", -127)
-            rows.append((name, device.address, rssi))
-            candidates.append((rssi, name, device.address))
+            rows.append((name, device.address, rssi, device))
+            candidates.append((rssi, name, device))
         rows.sort(key=lambda x: -x[2])
         self.devices_found.emit(rows)
-        candidates.sort(reverse=True)
+        candidates.sort(key=lambda item: (item[0], item[1]), reverse=True)
 
-        for rssi, name, address in candidates[:10]:
+        for rssi, name, device in candidates[:10]:
+            address = device.address
             self.status.emit(f"فحص {name} • {rssi} dBm")
             LOG.info("Probing BLE candidate name=%r address=%s rssi=%s", name, address, rssi)
-            probe = BleakClient(address, timeout=8.0)
+            probe = BleakClient(device, timeout=15.0, winrt={"use_cached_services": False})
             try:
                 await asyncio.wait_for(probe.connect(), timeout=10.0)
                 if not probe.is_connected:
@@ -256,14 +257,22 @@ class BleWorker(QThread):
     async def _connect(self, address):
         await self._disconnect()
         self.status.emit("جار الاتصال بالساعة...")
-        LOG.info("Connecting to selected BLE address %s", address)
-        self.client = BleakClient(address, timeout=12.0)
+        device = address
+        address_text = getattr(device, "address", str(device))
+        LOG.info("Connecting to selected BLE device %s", address_text)
+        # Pass the BLEDevice object returned by the same scan. On Windows,
+        # passing only its address triggers a second discovery and can fail.
+        # Force uncached GATT discovery because Windows may retain an old
+        # attribute table that hides the H59 proprietary services.
+        self.client = BleakClient(
+            device, timeout=20.0, winrt={"use_cached_services": False}
+        )
         try:
             await asyncio.wait_for(self.client.connect(), timeout=14.0)
             if not self.client.is_connected:
                 raise RuntimeError("انتهت محاولة الاتصال دون إنشاء اتصال BLE.")
             self.status.emit("تم الاتصال • جار فحص خدمات الساعة...")
-            LOG.info("BLE connected to %s; discovering GATT services", address)
+            LOG.info("BLE connected to %s; discovering fresh GATT services", address_text)
 
             # Bleak populates services during connect on Windows. Read them only
             # after the connection has completed.
@@ -273,6 +282,7 @@ class BleWorker(QThread):
                 for service in services
                 for c in service.characteristics
             }
+            LOG.info("GATT services: %s", sorted(service.uuid.lower() for service in services))
             LOG.info("GATT characteristics: %s", sorted(available))
             if UART_WRITE not in available or UART_NOTIFY not in available:
                 found = ", ".join(sorted(available)) or "لا توجد خصائص"
@@ -315,7 +325,7 @@ class BleWorker(QThread):
             else:
                 self.status.emit("متصل • ملفات BLE الصحية القياسية المكتشفة")
         except Exception:
-            LOG.exception("BLE connection/initialization failed for %s", address)
+            LOG.exception("BLE connection/initialization failed for %s", address_text)
             try:
                 if self.client and self.client.is_connected:
                     await self.client.disconnect()
@@ -625,20 +635,20 @@ class MonitorWindow(QMainWindow):
 
     def populate_devices(self, rows):
         self.device_combo.clear()
-        for name, address, rssi in rows:
-            self.device_combo.addItem(f"{name}  |  {address}  |  {rssi} dBm", address)
+        for name, address, rssi, device in rows:
+            self.device_combo.addItem(f"{name}  |  {address}  |  {rssi} dBm", device)
         if not rows:
             self.device_combo.addItem("لم يتم العثور على أجهزة")
 
     def connect_device(self):
-        address = self.device_combo.currentData()
-        if not address:
+        device = self.device_combo.currentData()
+        if not device:
             QMessageBox.warning(self, "اختيار الجهاز", "ابحث عن أجهزة Bluetooth واختر ساعة H59.")
             return
         if self.low.value() >= self.high.value():
             QMessageBox.warning(self, "إعدادات غير صحيحة", "يجب أن يكون الحد الأدنى أقل من الحد الأعلى.")
             return
-        self.worker.submit("connect", address)
+        self.worker.submit("connect", device)
 
     def set_status(self, value):
         self.status_label.setText(value)
